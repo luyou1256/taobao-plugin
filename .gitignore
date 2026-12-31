@@ -1,0 +1,51 @@
+# ===== 依赖与构建产物 =====
+node_modules/
+dist/
+build/
+release/
+*.crx
+*.zip
+
+# ===== 密钥 / 环境 / 私有配置（严禁入库）=====
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+secret.*
+credentials.*
+*.token
+
+# ===== 日志 / 缓存 / 临时文件 =====
+*.log
+logs/
+.cache/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*~
+
+# ===== 截图 / 素材产物 =====
+screenshots/
+shot-*.png
+*.psd
+
+# ===== 浏览器用户数据目录（登录态/Cookie）=====
+user-data/
+profile/
+chrome-profile/
+edge-profile/
+Local Storage/
+Cookies
+
+# ===== 系统与编辑器 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.code-workspace

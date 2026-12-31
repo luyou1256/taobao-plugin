@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>淘宝小工具</title>
+<style>
+  * { box-sizing: border-box; }
+  body { width: 360px; margin: 0; font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #222; background: #fff; }
+  .top { padding: 12px 14px 10px; background: linear-gradient(135deg, #ff7a1a, #ff5000); color: #fff; }
+  .top h1 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+  .top h1 small { font-size: 11px; font-weight: 400; opacity: .9; }
+  .top p { margin: 4px 0 0; font-size: 11.5px; opacity: .92; }
+  .sec { padding: 10px 14px 4px; }
+  .sec h2 { margin: 0 0 6px; font-size: 12px; color: #888; font-weight: 600; letter-spacing: .5px; }
+  ul { margin: 0; padding-left: 16px; }
+  li { margin: 3px 0; }
+  code { background: #f4f4f5; border-radius: 3px; padding: 0 4px; font-size: 11.5px; }
+  .log li { margin: 5px 0; }
+  .log b { color: #ff5000; }
+  .foot { padding: 8px 14px 12px; font-size: 11px; color: #999; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>淘宝小工具 <small id="ver"></small></h1>
+    <p>批量复制 · 筛选导出 CSV · 详情页素材打包下载</p>
+  </div>
+
+  <div class="sec">
+    <h2>怎么用</h2>
+    <ul>
+      <li><b>平时收起</b>：页面右上角只有一个橙色正方形「虚」字按钮，点一下展开菜单，点右上角 <b>–</b> 收起。</li>
+      <li><b>搜索页/店铺页</b>：每张商品卡片左上角有勾选框，可批量复制标题/链接，或按价格、销量、关键词筛选后导出 CSV。翻页不丢，勾几页最后一起导。</li>
+      <li><b>导出列可配</b>：面板「设置」里勾选 CSV 要哪些列，默认只导出「商品链接」一列。</li>
+      <li><b>商品详情页</b>：标题后面有「复制标题」「复制链接」；「虚」字按钮展开「素材下载」，主图 / SKU 图 / 详情图可点「选图」逐张勾选，再打包 ZIP（包内按 主图/ SKU图/ 详情图/ 视频/ 分文件夹）。</li>
+      <li><b>识别不到？</b> 详情页面板页脚点「页面诊断」，把复制的内容发给我即可校准。</li>
+      <li>详情图是滚动才加载的，识别不到时点面板里的「滚到底加载并重新扫描」。</li>
+    </ul>
+  </div>
+
+  <div class="sec">
+    <h2>版本与更新记录</h2>
+    <ul class="log" id="log"></ul>
+  </div>
+
+  <div class="foot">所有数据只在本机处理，不上传任何服务器。</div>
+  <script src="src/changelog.js"></script>
+  <script src="src/popup.js"></script>
+</body>
+</html>
