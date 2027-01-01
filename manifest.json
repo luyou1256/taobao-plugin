@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "淘宝小工具",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "description": "淘宝搜索/店铺页批量复制、筛选导出 CSV；详情页主图/详情图/视频打包下载。纯本地运行。",
   "icons": {
     "16": "icons/icon16.png",

@@ -7,7 +7,7 @@
   if (window.__tbtkLoaded) return;
   window.__tbtkLoaded = true;
 
-  var VERSION = '1.2.3';
+  var VERSION = '1.3.0';
   try { VERSION = chrome.runtime.getManifest().version || VERSION; } catch (e) {}
   var HOST = location.hostname.toLowerCase();
   var STORE_KEY = 'tbtk_state_v1';
@@ -952,7 +952,8 @@
       bar: null,
       titleTriedAt: 0,
       titleAt: 0,
-      lastScanAt: 0
+      lastScanAt: 0,
+      category: null
     };
     var detailScanTimer = null;
     var AUTO_SCAN_INTERVAL = 5000; // 页面自己变动时，自动重扫最快 5 秒一次，用户点按钮不受限
@@ -997,7 +998,8 @@
       '.tbtk-title-btns{display:inline-flex!important;align-items:center;gap:6px;margin:4px 0 4px 8px;vertical-align:middle;white-space:nowrap;line-height:1;}',
       '.tbtk-tb{all:unset!important;box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;height:28px!important;padding:0 10px!important;margin:0!important;border:1px solid #d4af37!important;border-radius:6px!important;background:#141414!important;color:#f0c75e!important;font:700 13px/1 -apple-system,"Microsoft YaHei",sans-serif!important;letter-spacing:0!important;cursor:pointer!important;user-select:none!important;-webkit-user-select:none!important;white-space:nowrap!important;}',
       '.tbtk-tb:hover{background:#e6c15a!important;border-color:#e6c15a!important;color:#141414!important;}',
-      '.tbtk-tb.done{background:#e6c15a!important;border-color:#e6c15a!important;color:#141414!important;}'
+      '.tbtk-tb.done{background:#e6c15a!important;border-color:#e6c15a!important;color:#141414!important;}',
+      '.tbtk-cat{display:inline-block!important;max-width:240px!important;overflow:hidden!important;text-overflow:ellipsis!important;line-height:26px!important;text-align:center;vertical-align:middle;}'
     ].join('');
 
     function injectStyleInto(root) {
@@ -1127,21 +1129,194 @@
       return cleanDocTitle();
     }
 
+    // ---------- 宝贝类目：优先读页面已有数据，不主动调接口 ----------
+    function readCategory() {
+      var res = { name: '', path: [], source: '', debug: [], keys: {} };
+      function addDbg(t) { if (res.debug.length < 14) res.debug.push(t); }
+      function okName(t) {
+        t = clean(t);
+        if (!t || t.length < 2 || t.length > 30) return false;
+        if (/[{}<>"\\]|https?:|\/\//.test(t)) return false;
+        if (/^\d+$/.test(t)) return false;
+        if (/^(类目|分类|商品类目|所属类目|全部类目)$/.test(t)) return false;
+        return /[\u4e00-\u9fa5A-Za-z]/.test(t);
+      }
+      function parsePathArr(raw) {
+        var arr = null;
+        try { arr = JSON.parse(raw); } catch (e) { return []; }
+        if (!Array.isArray(arr)) return [];
+        var names = [];
+        for (var i = 0; i < arr.length && i < 8; i++) {
+          var it = arr[i];
+          var t = typeof it === 'string' ? it : (it && (it.name || it.title || it.categoryName || it.catName)) || '';
+          t = clean(t);
+          if (t) names.push(t);
+        }
+        return names;
+      }
+
+      // 1) 结构化数据 ld+json（BreadcrumbList / Product）
+      try {
+        var lds = document.querySelectorAll('script[type="application/ld+json"]');
+        for (var i = 0; i < lds.length; i++) {
+          var lt = lds[i].textContent || '';
+          if (!lt || lt.length > 200000) continue;
+          var j = null;
+          try { j = JSON.parse(lt); } catch (e) { continue; }
+          var list = Array.isArray(j) ? j : [j];
+          for (var k = 0; k < list.length; k++) {
+            var o = list[k];
+            if (!o || typeof o !== 'object') continue;
+            if (o['@type'] === 'BreadcrumbList' && Array.isArray(o.itemListElement)) {
+              var names = [];
+              for (var b = 0; b < o.itemListElement.length && b < 8; b++) {
+                var el = o.itemListElement[b];
+                var nt = clean((el && (el.name || (el.item && el.item.name))) || '');
+                if (nt) names.push(nt);
+              }
+              if (names.length) addDbg('ld+json BreadcrumbList -> ' + names.join(' > '));
+              if (names.length >= 2 && res.path.length < 2) { res.path = names; res.source = 'ld+json'; }
+            }
+            if (o['@type'] === 'Product' && o.category) {
+              var ct = clean(typeof o.category === 'string' ? o.category : ((o.category && o.category.name) || ''));
+              if (ct) addDbg('ld+json Product.category -> ' + ct);
+              if (okName(ct) && !res.name) { res.name = ct; if (!res.path.length) res.path = [ct]; res.source = res.source || 'ld+json'; }
+            }
+          }
+        }
+      } catch (e) {}
+
+      // 2) 页面内嵌脚本（SSR 数据）里的类目字段
+      try {
+        var scripts = document.querySelectorAll('script:not([src])');
+        var chunks = [], total = 0;
+        for (var s2 = 0; s2 < scripts.length; s2++) {
+          var st = scripts[s2].textContent || '';
+          if (!st) continue;
+          if (total + st.length > 1200000) continue;
+          total += st.length;
+          chunks.push(st);
+        }
+        var blob = chunks.join('\n');
+        var COUNT_KEYS = ['categoryId', 'categoryName', 'catId', 'catName', 'cateName', 'cateId', 'categoryPath', 'catPath', 'rootCatId', 'spuCatId', 'itemCatId'];
+        for (var kk = 0; kk < COUNT_KEYS.length; kk++) {
+          var km = blob.match(new RegExp('"' + COUNT_KEYS[kk] + '"\\s*:', 'g'));
+          res.keys[COUNT_KEYS[kk]] = km ? km.length : 0;
+        }
+        if (blob) {
+          var reName = /"(?:categoryName|catName|cateName|category_name|itemCategoryName|leafCategoryName)"\s*:\s*"([^"\\]{2,40})"/g;
+          var mm, cnt = 0;
+          while ((mm = reName.exec(blob)) && cnt < 5) {
+            var nv = clean(mm[1]);
+            addDbg('script key -> ' + nv);
+            cnt++;
+            if (okName(nv) && !res.name) { res.name = nv; res.source = res.source || 'script'; }
+          }
+          var rePath = /"(?:categoryPath|catPath|catePath|categoryNames?|catNames?)"\s*:\s*(\[[^\[\]]{2,500}\])/g;
+          var mp, pcnt = 0;
+          while ((mp = rePath.exec(blob)) && pcnt < 4) {
+            var pnames = parsePathArr(mp[1]);
+            if (pnames.length) addDbg('script path -> ' + pnames.join(' > '));
+            pcnt++;
+            if (pnames.length >= 2 && res.path.length < 2) { res.path = pnames; res.source = res.source || 'script-path'; }
+          }
+        }
+      } catch (e) {}
+
+      // 3) 可见文字里的「类目：xxx」（比如点了「参数信息」后）
+      try {
+        var bt = document.body ? (document.body.innerText || '') : '';
+        var m3 = bt.match(/(?:商品类目|所属类目|类目)[:：]\s*([^\s|｜,，;；]{2,30})/);
+        if (m3 && okName(m3[1])) {
+          addDbg('dom text 类目 -> ' + m3[1]);
+          if (!res.name) { res.name = m3[1]; res.source = res.source || 'dom-text'; }
+        }
+      } catch (e) {}
+
+      // 4) class 含 category / cateName / catName 的可见短文本
+      try {
+        var els = document.querySelectorAll('[class*="category" i],[class*="cateName" i],[class*="catName" i]');
+        var lim = Math.min(els.length, 40), hits = 0;
+        for (var q = 0; q < lim && hits < 3; q++) {
+          var el = els[q];
+          var r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          var tx = clean(el.innerText || '');
+          if (!okName(tx) || tx.length > 24) continue;
+          addDbg('dom class .' + String(el.className).slice(0, 36) + ' -> ' + tx);
+          hits++;
+          if (!res.name) { res.name = tx; res.source = res.source || 'dom-class'; }
+        }
+      } catch (e) {}
+
+      // 5) 面包屑导航
+      try {
+        var cr = document.querySelectorAll('[class*="breadcrumb" i] a,[class*="crumb" i] a,nav[aria-label*="readcrumb" i] a');
+        if (cr.length >= 2 && cr.length <= 8) {
+          var ns = [];
+          for (var w = 0; w < cr.length; w++) { var t5 = clean(cr[w].innerText || ''); if (t5 && t5.length <= 20) ns.push(t5); }
+          if (ns.length >= 2 && ns.join('').length <= 80) {
+            addDbg('dom crumb -> ' + ns.join(' > '));
+            if (res.path.length < 2) { res.path = ns; res.source = res.source || 'dom-crumb'; }
+          }
+        }
+      } catch (e) {}
+
+      if (res.path.length >= 2 && !res.name) res.name = res.path[res.path.length - 1];
+      if (res.name && !res.path.length) res.path = [res.name];
+      if (!res.name && res.path.length === 1) res.name = res.path[0];
+      return res;
+    }
+
+    function catLabel() {
+      var c = d.category;
+      if (c && c.name) return '类目：' + c.name;
+      return '类目：未识别';
+    }
+
+    function updateCatButton() {
+      if (!d.bar || !d.bar.isConnected) return;
+      var b = d.bar.querySelector('.tbtk-cat');
+      if (!b || b.classList.contains('done')) return;
+      if (Date.now() < (b.__hold || 0)) return;
+      var want = catLabel();
+      if (b.textContent !== want) b.textContent = want;
+    }
+
     async function onTitleBarClick(ev) {
       var b = ev.target && ev.target.closest ? ev.target.closest('.tbtk-tb') : null;
       if (!b) return;
       stopEv(ev);
       var kind = b.getAttribute('data-tbtk');
+      var restore = function () {
+        if (kind === 'copy-cat') { b.textContent = catLabel(); b.classList.remove('done'); }
+        else { b.textContent = kind === 'copy-title' ? '复制标题' : '复制链接'; b.classList.remove('done'); }
+      };
+      if (kind === 'copy-cat') {
+        var cat = d.category;
+        var ctext = cat && cat.name ? (cat.path && cat.path.length > 1 ? cat.path.join(' > ') : cat.name) : '';
+        if (!ctext) {
+          b.textContent = '类目未识别';
+          clearTimeout(b.__t);
+          b.__t = setTimeout(restore, 1500);
+          if (d.ui && d.ui.msg) toast(d.ui.msg, '没识别到类目，点面板页脚「页面诊断」复制内容发我', 'err');
+          return;
+        }
+        var okc = await copyText(ctext);
+        b.textContent = okc ? '已复制 ✓' : '复制失败';
+        b.classList.toggle('done', okc);
+        clearTimeout(b.__t);
+        b.__t = setTimeout(restore, 1500);
+        if (d.ui && d.ui.msg) toast(d.ui.msg, okc ? ('已复制类目：' + ctext) : '复制失败，再点一次', okc ? 'ok' : 'err');
+        return;
+      }
       var text = kind === 'copy-title' ? (pageTitleText() || d.title) : detailLink();
       if (!text) return;
       var ok = await copyText(text);
       b.textContent = ok ? '已复制 ✓' : '复制失败';
       b.classList.toggle('done', ok);
       clearTimeout(b.__t);
-      b.__t = setTimeout(function () {
-        b.textContent = kind === 'copy-title' ? '复制标题' : '复制链接';
-        b.classList.remove('done');
-      }, 1500);
+      b.__t = setTimeout(restore, 1500);
       if (d.ui && d.ui.msg) toast(d.ui.msg, ok ? (kind === 'copy-title' ? '已复制标题' : '已复制宝贝链接') : '复制失败，再点一次试试', ok ? 'ok' : 'err');
     }
 
@@ -1157,7 +1332,7 @@
       for (var k = 0; k < olds.length; k++) olds[k].remove();
       var bar = document.createElement('span');
       bar.className = 'tbtk-title-btns';
-      bar.innerHTML = '<button type="button" class="tbtk-tb" data-tbtk="copy-title">复制标题</button><button type="button" class="tbtk-tb" data-tbtk="copy-link">复制链接</button>';
+      bar.innerHTML = '<button type="button" class="tbtk-tb" data-tbtk="copy-title">复制标题</button><button type="button" class="tbtk-tb" data-tbtk="copy-link">复制链接</button><button type="button" class="tbtk-tb tbtk-cat" data-tbtk="copy-cat" title="点击复制类目">' + catLabel() + '</button>';
       bar.addEventListener('mousedown', stopEv, true);
       bar.addEventListener('pointerdown', stopEv, true);
       bar.addEventListener('click', onTitleBarClick, true);
@@ -1167,6 +1342,7 @@
       injectStyleInto(document);
       var root = el.getRootNode ? el.getRootNode() : document;
       if (root && root !== document) injectStyleInto(root);
+      updateCatButton();
     }
 
     function absUrl(u) {
@@ -1353,7 +1529,11 @@
     function scanDetail(force) {
       d.lastScanAt = Date.now();
       d.id = d.id || getDetailId();
+      if (!d.category || !d.category.name) {
+        try { d.category = readCategory(); } catch (e) { d.category = { name: '', path: [], source: '', debug: [], keys: {} }; }
+      }
       ensureTitleButtons();
+      updateCatButton();
       if (d.titleEl && d.titleEl.isConnected) {
         var tNow = titleTextFrom(d.titleEl);
         if (tNow) d.title = tNow.slice(0, 120);
@@ -1615,6 +1795,13 @@
       lines.push('titleEl: ' + (d.titleEl ? (d.titleEl.tagName + '.' + String(d.titleEl.className).slice(0, 70)) : 'NOT FOUND'));
       lines.push('barConnected: ' + !!(d.bar && d.bar.isConnected));
       lines.push('assets: main=' + d.assets.main.length + ' sku=' + d.assets.sku.length + ' detail=' + d.assets.detail.length + ' video=' + d.assets.video.length);
+      var ct = d.category || {};
+      lines.push('category: ' + (ct.name ? (ct.name + ' | path=' + (ct.path || []).join(' > ') + ' | src=' + (ct.source || '')) : 'NOT FOUND'));
+      if (ct.keys) lines.push('catKeys: ' + Object.keys(ct.keys).map(function (k) { return k + '=' + ct.keys[k]; }).join(' '));
+      if (ct.debug && ct.debug.length) {
+        lines.push('catDebug(' + ct.debug.length + '):');
+        for (var cd = 0; cd < ct.debug.length; cd++) lines.push('  ' + ct.debug[cd]);
+      }
       lines.push('h1=' + document.querySelectorAll('h1').length + ' video=' + document.querySelectorAll('video').length + ' shadowRoots=' + (deepRoots().length - 1));
       var cands = [];
       try {
